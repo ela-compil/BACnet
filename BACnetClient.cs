@@ -1380,12 +1380,14 @@ public class BacnetClient : IDisposable
     {
         using var remoteScope = BeginRemoteScope(adr);
         // DAL
-        Log.LogDebug($"Sending Service reject: {reason}");
+        Log.LogDebug($"Sending Abort: {reason}");
 
         var b = GetEncodeBuffer(Transport.HeaderLength);
 
         NPDU.Encode(b, BacnetNpduControls.PriorityNormalMessage, adr.RoutedSource, adr.RoutedDestination);
-        APDU.EncodeError(b, BacnetPduTypes.PDU_TYPE_ABORT, (BacnetConfirmedServices)reason, invokeId);
+        // every abort we send answers a confirmed request we received: server
+        // abort, so the 'server' flag (bit 0) is set (135 §20.1.9)
+        APDU.EncodeAbort(b, BacnetPduTypes.PDU_TYPE_ABORT | BacnetPduTypes.SERVER, invokeId, reason);
         Transport.Send(b.buffer, Transport.HeaderLength, b.offset - Transport.HeaderLength, adr, false, 0);
     }
 

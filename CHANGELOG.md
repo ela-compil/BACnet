@@ -39,6 +39,9 @@ All notable changes to this project are documented here. The format is based on
   `EncodeLogRecord` writes
   any-value from `BacnetValue`s; a plain value, which has no datatype to encode it by, and
   context-tagged content, whose tags decoding does not keep, throw an `ArgumentException`.
+- Abort PDUs set the `server` flag (135 §20.1.9). Every abort the library sends answers a confirmed
+  request it received, but the type octet went out as 0x70 instead of 0x71, so requesters that match
+  an abort by the flag (BACpypes3, for example) ignored it and waited for their APDU timeout.
 - **Segmentation** state is kept per transfer - the remote device plus the invoke-id - instead of per
   invoke-id alone. An invoke-id is unique per device (135 §20.1.2.6), so two devices answering at the
   same time both number a transfer 1: the segments of one were assembled into the transfer of the
