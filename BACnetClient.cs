@@ -3334,12 +3334,17 @@ public class BacnetClient : IDisposable
     /// <summary>
     /// APDU size limit for a response: our own transport limit, capped by the
     /// requester's max-APDU-length-accepted when known (135 §5.2.1.2).
+    /// Without a segmentation buffer (the requester does not accept segmented
+    /// responses) the limit comes from the request being dispatched on this
+    /// thread, so an answer that does not fit is aborted instead of being sent
+    /// larger than the requester accepts.
     /// </summary>
     private int GetMaxApdu(Segmentation segmentation)
     {
         var maxApdu = GetMaxApdu();
-        if (segmentation?.RequesterMaxAdpu != null)
-            maxApdu = Math.Min(maxApdu, GetMaxApdu(segmentation.RequesterMaxAdpu.Value));
+        var requesterMaxAdpu = segmentation != null ? segmentation.RequesterMaxAdpu : _currentRequestMaxAdpu;
+        if (requesterMaxAdpu != null)
+            maxApdu = Math.Min(maxApdu, GetMaxApdu(requesterMaxAdpu.Value));
         return maxApdu;
     }
 

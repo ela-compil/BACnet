@@ -39,6 +39,11 @@ All notable changes to this project are documented here. The format is based on
   `EncodeLogRecord` writes
   any-value from `BacnetValue`s; a plain value, which has no datatype to encode it by, and
   context-tagged content, whose tags decoding does not keep, throw an `ArgumentException`.
+- An unsegmented ComplexACK respects the requester's max-APDU-length-accepted (135 §5.2.1.2). The
+  size check of an answer to a requester that does not accept segmentation used only our own
+  transport limit, so a requester accepting 206 bytes got a 1000-byte answer it has to drop. Such an
+  answer is now aborted with `segmentation-not-supported`, as answers larger than our own limit
+  already were.
 - **Segmentation** state is kept per transfer - the remote device plus the invoke-id - instead of per
   invoke-id alone. An invoke-id is unique per device (135 §20.1.2.6), so two devices answering at the
   same time both number a transfer 1: the segments of one were assembled into the transfer of the
