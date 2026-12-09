@@ -39,6 +39,11 @@ All notable changes to this project are documented here. The format is based on
   `EncodeLogRecord` writes
   any-value from `BacnetValue`s; a plain value, which has no datatype to encode it by, and
   context-tagged content, whose tags decoding does not keep, throw an `ArgumentException`.
+- A ReadPropertyMultiple-ACK with an empty list property (an unbound `Device_Address_Binding`, an
+  empty `Active_COV_Subscriptions`, ...) encodes it as an empty propertyValue. The encoder read
+  `value[0]` to tell a value from an error and threw `ArgumentOutOfRangeException`, so the whole
+  answer - typically "RPM ALL" of the device object - was lost and the requester got Abort `other`.
+  A `null` value is encoded the same way instead of throwing `NullReferenceException`.
 - **Segmentation** state is kept per transfer - the remote device plus the invoke-id - instead of per
   invoke-id alone. An invoke-id is unique per device (135 §20.1.2.6), so two devices answering at the
   same time both number a transfer 1: the segments of one were assembled into the transfer of the
