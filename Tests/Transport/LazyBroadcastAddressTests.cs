@@ -65,6 +65,27 @@ public class LazyBroadcastAddressTests
     }
 
     [Fact]
+    public void A_remote_WhoIs_is_sent_without_resolving_the_broadcast_address()
+    {
+        using var bbmd = new Net.Sockets.UdpClient(new Net.IPEndPoint(Net.IPAddress.Loopback, 0));
+        bbmd.Client.ReceiveTimeout = 5000;
+        var bbmdPort = ((Net.IPEndPoint)bbmd.Client.LocalEndPoint).Port;
+
+        var transport = new AmbiguousInterfaceTransport();
+        using var client = new BacnetClient(transport);
+        client.Start();
+
+        client.RemoteWhoIs("127.0.0.1", bbmdPort);
+
+        Net.IPEndPoint sender = null;
+        var frame = bbmd.Receive(ref sender);
+        Assert.Equal(0, transport.Resolved);
+        // BVLC Distribute-Broadcast-To-Network, NPDU to the global broadcast
+        // (DNET 0xFFFF, DLEN 0, hop count 255), unconfirmed Who-Is
+        Assert.Equal(Convert.FromHexString("8109000c" + "0120ffff00ff" + "1008"), frame);
+    }
+
+    [Fact]
     public void Activating_the_BBMD_service_succeeds_when_the_broadcast_address_resolves()
     {
         var transport = new SingleInterfaceTransport();

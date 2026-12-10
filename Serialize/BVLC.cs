@@ -1,4 +1,4 @@
-namespace System.IO.BACnet.Serialize;
+﻿namespace System.IO.BACnet.Serialize;
 
 // Special thanks to VTS tool (BBMD services not activated but programmed !) and Steve Karg stack
 public class BVLC
@@ -7,7 +7,9 @@ public class BVLC
     public event BVLCMessageReceiveHandler MessageReceived;
 
     private readonly BacnetIpUdpProtocolTransport _myBbmdTransport;
-    private bool _bbmdFdServiceActivated;
+    // volatile: written after _broadcastEndPoint, so a receive thread that sees the service
+    // activated also sees the endpoint
+    private volatile bool _bbmdFdServiceActivated;
 
     /// <summary>
     /// The local broadcast endpoint, set when the BBMD/FD service is activated: only that service
