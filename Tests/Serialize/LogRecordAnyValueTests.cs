@@ -208,12 +208,39 @@ public class LogRecordAnyValueTests
     }
 
     [Fact]
-    public void A_reserved_application_tag_in_any_value_is_rejected()
+    public void Content_the_value_decoder_cannot_read_is_kept_and_does_not_stop_the_log()
+    {
+        // a bit string of 128 bits (20.2.10): valid, but longer than the decoder reads (15 octets)
+        var element = Hex("8511 00" + string.Concat(Enumerable.Repeat("ff", 16)));
+        var record = Record(element);
+        var range = record.Concat(WireRecord).ToArray();
+
+        var value = Assert.Single(DecodeAnyValue(record));
+        Assert.Equal(BacnetApplicationTags.BACNET_APPLICATION_TAG_CONTEXT_SPECIFIC_ENCODED, value.Tag);
+        Assert.Equal(element, value.Value);
+        Assert.Equal(WireRecord.Length, Services.DecodeLogRecord(range, record.Length, range.Length, 1, out _));
+    }
+
+    /// <summary>
+    /// Tags whose content cannot be framed with certainty; rejecting the record is the library's
+    /// choice, as misframing it would misread every record after it.
+    /// </summary>
+    public static TheoryData<string> InvalidTags => new()
     {
         // application tags 13..15 are reserved for ASHRAE (20.2.1.4) and have no defined encoding;
-        // rejecting the record is the library's choice. Its 2 octets here read like an Unsigned 5, so
-        // a decoder that skips only the tag misreads them.
-        var record = Record(0xD2, 0x21, 0x05);
+        // its 2 octets read like an Unsigned 5, so a decoder that skips only the tag misreads them
+        "d22105",
+        "433fc000",         // a Real of 3 octets: a Real is 4 (20.2.6)
+        "70",               // a character string without its character set octet (20.2.9)
+        "80",               // a bit string without its initial octet (20.2.10)
+        "65ff7ffffff0",     // an octet string of almost 2^31 octets: past the buffer, and its offset overflows
+    };
+
+    [Theory]
+    [MemberData(nameof(InvalidTags))]
+    public void Any_value_with_an_invalid_tag_is_rejected(string hex)
+    {
+        var record = Record(Hex(hex));
 
         Assert.Equal(-1, Services.DecodeLogRecord(record, 0, record.Length, 1, out _));
     }
@@ -225,8 +252,8 @@ public class LogRecordAnyValueTests
         "0ea47e080705b4080d2e580f" + "1eae" + "2e2105" + "af1f" + "2a0400",
         // [10] { [3] { Unsigned 5 }[4] }[10] - closed with the wrong number
         "0ea47e080705b4080d2e580f" + "1eae" + "3e21054f" + "af1f" + "2a0400",
-        // [1] { [10] { Unsigned 5 }[1] - the [10] is never closed
-        "0ea47e080705b4080d2e580f" + "1eae" + "2105" + "1f" + "2a0400",
+        // [1] { [10] { Unsigned 5 }[1] }[1] - the [10] is closed with the number of the [1]
+        "0ea47e080705b4080d2e580f" + "1eae" + "2105" + "1f1f" + "2a0400",
     };
 
     [Theory]
