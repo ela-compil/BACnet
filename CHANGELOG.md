@@ -39,6 +39,9 @@ All notable changes to this project are documented here. The format is based on
   `EncodeLogRecord` writes
   any-value from `BacnetValue`s; a plain value, which has no datatype to encode it by, and
   context-tagged content, whose tags decoding does not keep, throw an `ArgumentException`.
+- Abort PDUs set the `server` flag (135 §20.1.9). Every abort the library sends answers a confirmed
+  request it received, but the type octet went out as 0x70 instead of 0x71, so requesters that match
+  an abort by the flag (BACpypes3, for example) ignored it and waited for their APDU timeout.
 - An unsegmented ComplexACK respects the requester's max-APDU-length-accepted (135 §5.2.1.2). The
   size check of an answer to a requester that does not accept segmentation used only our own
   transport limit, so a requester accepting 206 bytes got a 1000-byte answer it has to drop. Such an
