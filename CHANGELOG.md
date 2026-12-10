@@ -36,9 +36,9 @@ All notable changes to this project are documented here. The format is based on
   content the value decoder cannot read, such as a bit string over 15 octets, is kept as its octets
   (`CONTEXT_SPECIFIC_ENCODED`). The content is framed tag by tag first: a reserved, unbalanced or
   truncated tag makes `DecodeLogRecord` return -1 rather than misread the records after it.
-  `EncodeLogRecord` writes
-  any-value from `BacnetValue`s; a plain value, which has no datatype to encode it by, and
-  context-tagged content, whose tags decoding does not keep, throw an `ArgumentException`.
+  `EncodeLogRecord` writes any-value from `BacnetValue`s; a plain value, which has no datatype to
+  encode it by, and context-tagged content, whose tags decoding does not keep, throw an
+  `ArgumentException`.
 - Abort PDUs set the `server` flag (135 §20.1.9). Every abort the library sends answers a confirmed
   request it received, but the type octet went out as 0x70 instead of 0x71, so requesters that match
   an abort by the flag (BACpypes3, for example) ignored it and waited for their APDU timeout.
