@@ -1062,7 +1062,9 @@ public class ASN1
             if (pValue.property.propertyArrayIndex != BACNET_ARRAY_ALL)
                 encode_context_unsigned(buffer, 3, pValue.property.propertyArrayIndex);
 
-            if (pValue.value != null && pValue.value[0].Value is BacnetError)
+            // an empty list (or no value) is a valid, empty propertyValue [4]:
+            // only a first element can tell an error from a value
+            if (pValue.value is { Count: > 0 } && pValue.value[0].Value is BacnetError)
             {
                 /* Tag 5: Error */
                 encode_opening_tag(buffer, 5);
@@ -1074,7 +1076,7 @@ public class ASN1
             {
                 /* Tag 4: Value */
                 encode_opening_tag(buffer, 4);
-                foreach (var v in pValue.value)
+                foreach (var v in pValue.value ?? [])
                 {
                     bacapp_encode_application_data(buffer, v);
                 }

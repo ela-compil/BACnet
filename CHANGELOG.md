@@ -47,6 +47,11 @@ All notable changes to this project are documented here. The format is based on
   transport limit, so a requester accepting 206 bytes got a 1000-byte answer it has to drop. Such an
   answer is now aborted with `segmentation-not-supported`, as answers larger than our own limit
   already were.
+- A ReadPropertyMultiple-ACK with an empty list property (an unbound `Device_Address_Binding`, an
+  empty `Active_COV_Subscriptions`, ...) encodes it as an empty propertyValue. The encoder read
+  `value[0]` to tell a value from an error and threw `ArgumentOutOfRangeException`, so the whole
+  answer - typically "RPM ALL" of the device object - was lost and the requester got Abort `other`.
+  A `null` value is encoded the same way instead of throwing `NullReferenceException`.
 - **Segmentation** state is kept per transfer - the remote device plus the invoke-id - instead of per
   invoke-id alone. An invoke-id is unique per device (135 §20.1.2.6), so two devices answering at the
   same time both number a transfer 1: the segments of one were assembled into the transfer of the
