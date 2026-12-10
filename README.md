@@ -77,8 +77,8 @@ Console.ReadLine();
 ```
 
 > On a host with several network interfaces (e.g. Hyper-V/WSL/Docker virtual adapters), tell the
-> transport which one to bind by passing its IP — otherwise the first broadcast (`WhoIs()`, `Iam()`, …)
-> throws an error listing the candidates:
+> transport which one to bind by passing its IP — otherwise the first broadcast (`WhoIs()`, `Iam()`, …),
+> or enabling the BBMD service (`Bvlc.AddBBMDPeer()`), throws an error listing the candidates:
 > `new BacnetIpUdpProtocolTransport(0xBAC0, localEndpointIp: "192.168.1.50")`.
 
 The [`Examples/`](https://github.com/ela-compil/BACnet/tree/master/Examples) folder has runnable samples — basic read/write, a device/server,
