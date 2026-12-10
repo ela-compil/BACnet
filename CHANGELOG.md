@@ -13,6 +13,10 @@ All notable changes to this project are documented here. The format is based on
   each device to its own log when one `BacnetClient` serves several devices. Broadcasts have no
   remote device and get no scope. Sinks that ignore scopes see no change.
 
+### Changed
+- `BACnet.Serial` on net10.0 depends on `System.IO.Ports` 10.0.16 (was 10.0.0), the latest servicing
+  release of the 10.x line. net8.0 stays on 8.0.0, the latest 8.x.
+
 ### Fixed
 - Since 4.0.0, a `BacnetIpUdpProtocolTransport` without `localEndpointIp` on a host with several IPv4
   interfaces threw from `Start()` (#236), so a client that only sends unicast requests could not run

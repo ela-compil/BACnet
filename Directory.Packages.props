@@ -44,7 +44,7 @@
     <PackageVersion Include="System.IO.Ports" Version="8.0.0" />
   </ItemGroup>
   <ItemGroup Condition="'$(TargetFramework)' == 'net10.0'">
-    <PackageVersion Include="System.IO.Ports" Version="10.0.0" />
+    <PackageVersion Include="System.IO.Ports" Version="10.0.16" />
   </ItemGroup>
 
   <!-- Test dependencies. xunit.v3 4.x runs only on Microsoft.Testing.Platform - the VSTest bridge
