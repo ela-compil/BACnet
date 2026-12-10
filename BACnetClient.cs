@@ -1182,8 +1182,11 @@ public class BacnetClient : IDisposable
             var ep = new IPEndPoint(IPAddress.Parse(bbmdIP), port);
 
             var b = GetEncodeBuffer(Transport.HeaderLength);
-            var broadcast = Transport.GetBroadcastAddress();
-            NPDU.Encode(b, BacnetNpduControls.PriorityNormalMessage, broadcast, source);
+            // The BBMD broadcasts it on its own network: the NPDU only names a global broadcast
+            // (DNET 0xFFFF, no DADR), so the local broadcast address, which can be ambiguous on a
+            // host with several interfaces (#236), is not needed
+            var globalBroadcast = new BacnetAddress(Transport.Type, 0xFFFF, Array.Empty<byte>());
+            NPDU.Encode(b, BacnetNpduControls.PriorityNormalMessage, globalBroadcast, source);
             APDU.EncodeUnconfirmedServiceRequest(b, BacnetPduTypes.PDU_TYPE_UNCONFIRMED_SERVICE_REQUEST, BacnetUnconfirmedServices.SERVICE_UNCONFIRMED_WHO_IS);
             Services.EncodeWhoIsBroadcast(b, lowLimit, highLimit);
 

@@ -7,8 +7,15 @@ public class BVLC
     public event BVLCMessageReceiveHandler MessageReceived;
 
     private readonly BacnetIpUdpProtocolTransport _myBbmdTransport;
-    readonly string _broadcastAdd;
-    private bool _bbmdFdServiceActivated;
+    // volatile: written after _broadcastEndPoint, so a receive thread that sees the service
+    // activated also sees the endpoint
+    private volatile bool _bbmdFdServiceActivated;
+
+    /// <summary>
+    /// The local broadcast endpoint, set when the BBMD/FD service is activated: only that service
+    /// broadcasts from this layer.
+    /// </summary>
+    private IPEndPoint _broadcastEndPoint;
 
     public const byte BVLL_TYPE_BACNET_IP = 0x81;
     public const byte BVLC_HEADER_LENGTH = 4;
@@ -27,7 +34,12 @@ public class BVLC
     public BVLC(BacnetIpUdpProtocolTransport transport)
     {
         _myBbmdTransport = transport;
-        _broadcastAdd = _myBbmdTransport.GetBroadcastAddress().ToString().Split(':')[0];
+    }
+
+    private IPEndPoint ResolveBroadcastEndPoint()
+    {
+        BacnetIpUdpProtocolTransport.Convert(_myBbmdTransport.GetBroadcastAddress(), out var ep);
+        return new IPEndPoint(ep.Address, _myBbmdTransport.SharedPort);
     }
 
     public string FDList()
@@ -52,6 +64,11 @@ public class BVLC
     // Used to initiate the BBMD & FD behaviour, if BBMD is null it start the FD activity only
     public void AddBBMDPeer(IPEndPoint bbmd, IPAddress mask)
     {
+        // The BBMD/FD service broadcasts what it forwards. Resolving the broadcast endpoint here, not
+        // when the transport starts, lets a client that never broadcasts start on a host with several
+        // interfaces, while a BBMD there still fails at configuration rather than on every
+        // forwarded message (#236).
+        _broadcastEndPoint ??= ResolveBroadcastEndPoint();
         _bbmdFdServiceActivated = true;
 
         if (bbmd == null)
@@ -177,7 +194,7 @@ public class BVLC
         SendToFDs(b, msgLength + 6, ePsender);
         // Broadcast if required
         if (toGlobalBroadcast)
-            _myBbmdTransport.Send(b, msgLength + 6, new IPEndPoint(IPAddress.Parse(_broadcastAdd), _myBbmdTransport.SharedPort));
+            _myBbmdTransport.Send(b, msgLength + 6, _broadcastEndPoint);
     }
 
     // Send ack or nack
@@ -310,7 +327,7 @@ public class BVLC
                         // ie my mask must be 255.255.255.255 in the others BBMD tables
                         // If not, it's not really a big problem, devices on the local net will 
                         // receive two times the message (after all it's just WhoIs, Iam, ...)
-                        _myBbmdTransport.Send(buffer, msgLength, new IPEndPoint(IPAddress.Parse(_broadcastAdd), _myBbmdTransport.SharedPort));
+                        _myBbmdTransport.Send(buffer, msgLength, _broadcastEndPoint);
                     }
                 }
 
