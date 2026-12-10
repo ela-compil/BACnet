@@ -2652,6 +2652,9 @@ public class Services
 
     public static void EncodeLogRecord(EncodeBuffer buffer, BacnetLogRecord record)
     {
+        // check the any-value content before anything is written
+        var anyValues = record.type == BacnetTrendLogValueType.TL_TYPE_ANY ? AnyValueContent(record.Value) : null;
+
         /* Tag 0: timestamp */
         ASN1.encode_opening_tag(buffer, 0);
         ASN1.encode_application_date(buffer, record.timestamp);
@@ -2671,46 +2674,57 @@ public class Services
             }
 
             ASN1.encode_opening_tag(buffer, 1);
-            var tmp1 = new EncodeBuffer();
-            switch (record.type)
+
+            if (record.type == BacnetTrendLogValueType.TL_TYPE_ANY)
             {
-                case BacnetTrendLogValueType.TL_TYPE_ANY:
-                    throw new NotImplementedException();
-                case BacnetTrendLogValueType.TL_TYPE_BITS:
-                    ASN1.encode_bitstring(tmp1, record.GetValue<BacnetBitString>());
-                    break;
-
-                case BacnetTrendLogValueType.TL_TYPE_BOOL:
-                    tmp1.Add(record.GetValue<bool>() ? (byte)1 : (byte)0);
-                    break;
-
-                case BacnetTrendLogValueType.TL_TYPE_DELTA:
-                    ASN1.encode_bacnet_real(tmp1, record.GetValue<float>());
-                    break;
-
-                case BacnetTrendLogValueType.TL_TYPE_ENUM:
-                    ASN1.encode_application_enumerated(tmp1, record.GetValue<uint>());
-                    break;
-
-                case BacnetTrendLogValueType.TL_TYPE_REAL:
-                    ASN1.encode_bacnet_real(tmp1, record.GetValue<float>());
-                    break;
-
-                case BacnetTrendLogValueType.TL_TYPE_SIGN:
-                    ASN1.encode_bacnet_signed(tmp1, record.GetValue<int>());
-                    break;
-
-                case BacnetTrendLogValueType.TL_TYPE_STATUS:
-                    ASN1.encode_bitstring(tmp1, record.GetValue<BacnetBitString>());
-                    break;
-
-                case BacnetTrendLogValueType.TL_TYPE_UNSIGN:
-                    ASN1.encode_bacnet_unsigned(tmp1, record.GetValue<uint>());
-                    break;
+                // any-value is constructed: opening tag [10], the values, closing tag [10]
+                ASN1.encode_opening_tag(buffer, 10);
+                foreach (var value in anyValues)
+                    ASN1.bacapp_encode_application_data(buffer, value);
+                ASN1.encode_closing_tag(buffer, 10);
+                ASN1.encode_closing_tag(buffer, 1);
             }
-            ASN1.encode_tag(buffer, (byte)record.type, true, (uint)tmp1.offset);
-            buffer.Add(tmp1.buffer, tmp1.offset);
-            ASN1.encode_closing_tag(buffer, 1);
+            else
+            {
+                var tmp1 = new EncodeBuffer();
+                switch (record.type)
+                {
+                    case BacnetTrendLogValueType.TL_TYPE_BITS:
+                        ASN1.encode_bitstring(tmp1, record.GetValue<BacnetBitString>());
+                        break;
+
+                    case BacnetTrendLogValueType.TL_TYPE_BOOL:
+                        tmp1.Add(record.GetValue<bool>() ? (byte)1 : (byte)0);
+                        break;
+
+                    case BacnetTrendLogValueType.TL_TYPE_DELTA:
+                        ASN1.encode_bacnet_real(tmp1, record.GetValue<float>());
+                        break;
+
+                    case BacnetTrendLogValueType.TL_TYPE_ENUM:
+                        ASN1.encode_application_enumerated(tmp1, record.GetValue<uint>());
+                        break;
+
+                    case BacnetTrendLogValueType.TL_TYPE_REAL:
+                        ASN1.encode_bacnet_real(tmp1, record.GetValue<float>());
+                        break;
+
+                    case BacnetTrendLogValueType.TL_TYPE_SIGN:
+                        ASN1.encode_bacnet_signed(tmp1, record.GetValue<int>());
+                        break;
+
+                    case BacnetTrendLogValueType.TL_TYPE_STATUS:
+                        ASN1.encode_bitstring(tmp1, record.GetValue<BacnetBitString>());
+                        break;
+
+                    case BacnetTrendLogValueType.TL_TYPE_UNSIGN:
+                        ASN1.encode_bacnet_unsigned(tmp1, record.GetValue<uint>());
+                        break;
+                }
+                ASN1.encode_tag(buffer, (byte)record.type, true, (uint)tmp1.offset);
+                buffer.Add(tmp1.buffer, tmp1.offset);
+                ASN1.encode_closing_tag(buffer, 1);
+            }
         }
 
         /* Tag 2: status - a fixed 4-bit context-tagged BACnetStatusFlags bitstring (matches the
@@ -2800,9 +2814,14 @@ public class Services
                     len += ASN1.decode_real(buffer, offset + len, out var dval);
                     records[curveNumber].Value = dval;
                     break;
-                // No way to handle these data types, sure it's the end of this download !
                 case BacnetTrendLogValueType.TL_TYPE_ANY:
-                    throw new NotImplementedException();
+                    // callers pass the length left or the whole buffer's: stay inside the buffer either way
+                    var anyLen = DecodeLogRecordAnyValue(buffer, offset + len, Math.Min(offset + length, buffer.Length), out var anyValue);
+                    if (anyLen < 0) return -1;
+                    len += anyLen;
+                    records[curveNumber].Value = anyValue;
+                    break;
+
                 case BacnetTrendLogValueType.TL_TYPE_BITS:
                     len += ASN1.decode_bitstring(buffer, offset + len, lenValue, out var bval);
                     records[curveNumber].Value = bval;
@@ -2836,5 +2855,222 @@ public class Services
             records[curveNumber].statusFlags = statusFlags;
 
         return len;
+    }
+
+    /// <summary>
+    /// Decodes the content of an any-value [10] log datum, after its opening tag up to and including
+    /// its closing tag. The content is an ABSTRACT-SYNTAX.&amp;Type (135-2016 clause 21): "the data
+    /// values and datatypes read from the monitored object and property" (12.25.14). So it decodes
+    /// like the value of a ReadProperty-ACK, as a list of <see cref="BacnetValue"/>s that keep their
+    /// datatypes, empty for an empty any-value; context-tagged content decodes as the generic decoder
+    /// makes it, as for ReadProperty, and an element it cannot read is kept as its octets, tags
+    /// included, tagged CONTEXT_SPECIFIC_ENCODED. The content is framed tag by tag before it is
+    /// decoded: a reserved, unbalanced or truncated tag rejects the record (-1) instead of misframing
+    /// it and every record after it.
+    /// </summary>
+    private static int DecodeLogRecordAnyValue(byte[] buffer, int offset, int maxOffset, out IList<BacnetValue> values)
+    {
+        values = null;
+        var elements = new List<int>();
+        var len = 0;
+
+        // frame the elements up to the closing tag [10], so that each one is decoded within its bounds
+        while (true)
+        {
+            var tagLen = DecodeAnyValueTag(buffer, offset + len, maxOffset, out var tagNumber, out var kind, out _);
+            if (tagLen < 0)
+                return -1; // no closing tag [10] before the end
+
+            if (kind == AnyValueTagKind.Closing)
+            {
+                if (tagNumber != 10)
+                    return -1;
+                len += tagLen;
+                break;
+            }
+
+            var elementLen = AnyValueElementLength(buffer, offset + len, maxOffset);
+            if (elementLen < 0)
+                return -1;
+
+            elements.Add(elementLen);
+            len += elementLen;
+        }
+
+        var decoded = new List<BacnetValue>(elements.Count);
+        var elementOffset = offset;
+        foreach (var elementLen in elements)
+        {
+            var valueLen = ASN1.bacapp_decode_application_data(null, buffer, elementOffset, elementOffset + elementLen,
+                BacnetObjectTypes.OBJECT_TRENDLOG, BacnetPropertyIds.PROP_LOG_BUFFER, out var value);
+
+            if (valueLen != elementLen)
+            {
+                // well framed, but not something the generic decoder reads (e.g. a bit string over
+                // 15 octets): keep the element's octets rather than lose the whole log
+                var element = new byte[elementLen];
+                Array.Copy(buffer, elementOffset, element, 0, elementLen);
+                value = new BacnetValue(BacnetApplicationTags.BACNET_APPLICATION_TAG_CONTEXT_SPECIFIC_ENCODED, element);
+            }
+
+            decoded.Add(value);
+            elementOffset += elementLen;
+        }
+
+        values = decoded;
+        return len;
+    }
+
+    private enum AnyValueTagKind { Primitive, Opening, Closing }
+
+    /// <summary>
+    /// The length of one complete element of any-value content: a primitive, or an opening tag, its
+    /// content and its matching closing tag (20.2.1.3.2). -1 if a tag is malformed, reserved or
+    /// unbalanced, or the element does not end before <paramref name="maxOffset"/>.
+    /// </summary>
+    private static int AnyValueElementLength(byte[] buffer, int offset, int maxOffset)
+    {
+        var open = new Stack<uint>();
+        var len = 0;
+
+        do
+        {
+            var tagLen = DecodeAnyValueTag(buffer, offset + len, maxOffset, out var tagNumber, out var kind, out var contentLength);
+            if (tagLen < 0)
+                return -1;
+            len += tagLen;
+
+            switch (kind)
+            {
+                case AnyValueTagKind.Opening:
+                    open.Push(tagNumber);
+                    break;
+
+                case AnyValueTagKind.Closing:
+                    if (open.Count == 0 || open.Pop() != tagNumber)
+                        return -1;
+                    break;
+
+                default:
+                    if (contentLength > maxOffset - (offset + len))
+                        return -1;
+                    len += (int)contentLength;
+                    break;
+            }
+        } while (open.Count > 0);
+
+        return len;
+    }
+
+    /// <summary>
+    /// Reads one tag of any-value content within <paramref name="maxOffset"/> (20.2.1): its number,
+    /// kind and content length; returns its own length, or -1 if it does not fit or is not a
+    /// tag BACnet defines - a reserved application tag (20.2.1.4), tag number 255 (20.2.1.2), or an
+    /// application tag whose length does not fit its datatype (20.2.2 - 20.2.14).
+    /// </summary>
+    private static int DecodeAnyValueTag(byte[] buffer, int offset, int maxOffset, out uint tagNumber,
+        out AnyValueTagKind kind, out uint contentLength)
+    {
+        tagNumber = 0;
+        kind = AnyValueTagKind.Primitive;
+        contentLength = 0;
+
+        if (offset >= maxOffset)
+            return -1;
+
+        var initial = buffer[offset];
+        var len = 1;
+        var isContext = ASN1.IS_CONTEXT_SPECIFIC(initial);
+        tagNumber = (uint)(initial >> 4);
+        var lvt = (uint)(initial & 0x07);
+
+        if (tagNumber == 15)
+        {
+            if (offset + len >= maxOffset || buffer[offset + len] == 255)
+                return -1;
+            tagNumber = buffer[offset + len++];
+        }
+
+        if (isContext && lvt is 6 or 7)
+        {
+            kind = lvt == 6 ? AnyValueTagKind.Opening : AnyValueTagKind.Closing;
+            return len;
+        }
+
+        if (lvt == 5)
+        {
+            if (offset + len >= maxOffset)
+                return -1;
+            contentLength = buffer[offset + len++];
+            if (contentLength >= 254)
+            {
+                var octets = contentLength == 254 ? 2 : 4;
+                if (offset + len + octets > maxOffset)
+                    return -1;
+                contentLength = 0;
+                for (var i = 0; i < octets; i++)
+                    contentLength = (contentLength << 8) | buffer[offset + len++];
+            }
+        }
+        else
+        {
+            contentLength = lvt;
+        }
+
+        if (isContext)
+            return len;
+
+        var valid = (BacnetApplicationTags)tagNumber switch
+        {
+            BacnetApplicationTags.BACNET_APPLICATION_TAG_NULL => contentLength == 0,
+            BacnetApplicationTags.BACNET_APPLICATION_TAG_BOOLEAN => contentLength <= 1,
+            BacnetApplicationTags.BACNET_APPLICATION_TAG_REAL => contentLength == 4,
+            BacnetApplicationTags.BACNET_APPLICATION_TAG_DOUBLE => contentLength == 8,
+            BacnetApplicationTags.BACNET_APPLICATION_TAG_CHARACTER_STRING => contentLength >= 1, // the character set
+            BacnetApplicationTags.BACNET_APPLICATION_TAG_BIT_STRING => contentLength >= 1, // the unused bits
+            BacnetApplicationTags.BACNET_APPLICATION_TAG_DATE => contentLength == 4,
+            BacnetApplicationTags.BACNET_APPLICATION_TAG_TIME => contentLength == 4,
+            BacnetApplicationTags.BACNET_APPLICATION_TAG_OBJECT_ID => contentLength == 4,
+            _ => tagNumber <= (uint)BacnetApplicationTags.BACNET_APPLICATION_TAG_OBJECT_ID // 13 and up are reserved
+        };
+        if (!valid)
+            return -1;
+
+        // an application Boolean carries its value in the length field, with no content (20.2.3)
+        if (tagNumber == (uint)BacnetApplicationTags.BACNET_APPLICATION_TAG_BOOLEAN)
+            contentLength = 0;
+
+        return len;
+    }
+
+    /// <summary>
+    /// The values to encode as the content of an any-value [10] log datum: <see cref="BacnetValue"/>s,
+    /// as <see cref="DecodeLogRecordAnyValue"/> returns them, a single one, or null for none. A plain
+    /// value has no datatype to encode it by (like a WriteProperty value), and content decoded as
+    /// CONTEXT_SPECIFIC_DECODED or _ENCODED has lost its tags and cannot be encoded back: both are
+    /// rejected.
+    /// </summary>
+    private static IList<BacnetValue> AnyValueContent(object value)
+    {
+        IList<BacnetValue> values = value switch
+        {
+            null => new List<BacnetValue>(),
+            BacnetValue single => new[] { single },
+            IEnumerable<BacnetValue> several => new List<BacnetValue>(several),
+            _ => throw new ArgumentException(
+                $"The any-value of a log record takes BacnetValues with their datatypes, not a {value.GetType().Name}",
+                nameof(value))
+        };
+
+        foreach (var item in values)
+        {
+            if (item.Tag is BacnetApplicationTags.BACNET_APPLICATION_TAG_CONTEXT_SPECIFIC_DECODED
+                or BacnetApplicationTags.BACNET_APPLICATION_TAG_CONTEXT_SPECIFIC_ENCODED)
+                throw new ArgumentException(
+                    $"An any-value {item.Tag} cannot be encoded: its tags are not kept when it is decoded",
+                    nameof(value));
+        }
+
+        return values;
     }
 }

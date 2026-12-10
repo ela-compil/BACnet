@@ -26,6 +26,19 @@ All notable changes to this project are documented here. The format is based on
   host still fails at configuration rather than on every forwarded message. `RemoteWhoIs()` no longer
   needs it: the NPDU of a remote Who-Is only names a global broadcast, so a foreign device on such a
   host can discover devices through its BBMD.
+- Trend-log records whose datum is an **any-value** [10] decode instead of throwing a
+  `NotImplementedException` (#240), so the records after the first such one of a ReadRange answer
+  can be read again. Any-value carries "the data values and datatypes" of the monitored property
+  (135-2016 §12.25.14), so it decodes like a ReadProperty value: `BacnetLogRecord.Value` is an
+  `IList<BacnetValue>` that keeps each value's datatype - an Enumerated stays apart from an Unsigned,
+  a Date from a Time - and is empty for an empty any-value. `GetValue<T>()` reads a single value like
+  the other datums, e.g. `GetValue<double>()`. Context-tagged content decodes as for ReadProperty;
+  content the value decoder cannot read, such as a bit string over 15 octets, is kept as its octets
+  (`CONTEXT_SPECIFIC_ENCODED`). The content is framed tag by tag first: a reserved, unbalanced or
+  truncated tag makes `DecodeLogRecord` return -1 rather than misread the records after it.
+  `EncodeLogRecord` writes
+  any-value from `BacnetValue`s; a plain value, which has no datatype to encode it by, and
+  context-tagged content, whose tags decoding does not keep, throw an `ArgumentException`.
 - **Segmentation** state is kept per transfer - the remote device plus the invoke-id - instead of per
   invoke-id alone. An invoke-id is unique per device (135 §20.1.2.6), so two devices answering at the
   same time both number a transfer 1: the segments of one were assembled into the transfer of the
