@@ -85,11 +85,13 @@ public class LogRecordAnyValueTests
     }
 
     [Fact]
-    public void A_bacnet_value_keeps_its_tag_through_any_value()
+    public void A_single_bacnet_value_comes_back_unwrapped_from_any_value()
     {
         var value = new BacnetValue(BacnetApplicationTags.BACNET_APPLICATION_TAG_ENUMERATED, 3u);
 
-        Assert.Equal(3u, RoundTrip(value).Value);
+        // a single value decodes to its plain value, like the other log datum choices: the
+        // application tag (here Enumerated) is not kept, so 3 cannot be told from an Unsigned 3
+        Assert.Equal(3u, Assert.IsType<uint>(RoundTrip(value).Value));
     }
 
     [Fact]
