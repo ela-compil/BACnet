@@ -1380,12 +1380,14 @@ public class BacnetClient : IDisposable
     {
         using var remoteScope = BeginRemoteScope(adr);
         // DAL
-        Log.LogDebug($"Sending Service reject: {reason}");
+        Log.LogDebug($"Sending Abort: {reason}");
 
         var b = GetEncodeBuffer(Transport.HeaderLength);
 
         NPDU.Encode(b, BacnetNpduControls.PriorityNormalMessage, adr.RoutedSource, adr.RoutedDestination);
-        APDU.EncodeError(b, BacnetPduTypes.PDU_TYPE_ABORT, (BacnetConfirmedServices)reason, invokeId);
+        // every abort we send answers a confirmed request we received: server
+        // abort, so the 'server' flag (bit 0) is set (135 §20.1.9)
+        APDU.EncodeAbort(b, BacnetPduTypes.PDU_TYPE_ABORT | BacnetPduTypes.SERVER, invokeId, reason);
         Transport.Send(b.buffer, Transport.HeaderLength, b.offset - Transport.HeaderLength, adr, false, 0);
     }
 
@@ -3334,12 +3336,17 @@ public class BacnetClient : IDisposable
     /// <summary>
     /// APDU size limit for a response: our own transport limit, capped by the
     /// requester's max-APDU-length-accepted when known (135 §5.2.1.2).
+    /// Without a segmentation buffer (the requester does not accept segmented
+    /// responses) the limit comes from the request being dispatched on this
+    /// thread, so an answer that does not fit is aborted instead of being sent
+    /// larger than the requester accepts.
     /// </summary>
     private int GetMaxApdu(Segmentation segmentation)
     {
         var maxApdu = GetMaxApdu();
-        if (segmentation?.RequesterMaxAdpu != null)
-            maxApdu = Math.Min(maxApdu, GetMaxApdu(segmentation.RequesterMaxAdpu.Value));
+        var requesterMaxAdpu = segmentation != null ? segmentation.RequesterMaxAdpu : _currentRequestMaxAdpu;
+        if (requesterMaxAdpu != null)
+            maxApdu = Math.Min(maxApdu, GetMaxApdu(requesterMaxAdpu.Value));
         return maxApdu;
     }
 
