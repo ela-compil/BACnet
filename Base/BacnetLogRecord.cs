@@ -138,6 +138,10 @@ public struct BacnetLogRecord
 
     public T GetValue<T>()
     {
+        // an any-value datum is a list of BacnetValues: read a single one like the other datums
+        if (Value is IList<BacnetValue> { Count: 1 } values && Value is not T)
+            return values[0] is T bacnetValue ? bacnetValue : (T)Convert.ChangeType(values[0].Value, typeof(T));
+
         return (T)Convert.ChangeType(Value, typeof(T));
     }
 }
