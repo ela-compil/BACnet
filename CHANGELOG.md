@@ -58,6 +58,13 @@ All notable changes to this project are documented here. The format is based on
   other, and the single segment-ack slot let the ack of one device discard the ack of another. Every
   transfer has a lock of its own now, which concurrently processed frames need - the IP transport
   re-arms its receive before it handles the datagram it just took.
+- On Windows, a `BacnetIpUdpProtocolTransport` keeps receiving after ICMP Time Exceeded messages
+  about the datagrams it sent (#250). Windows reported each one as `WSAENETRESET` on the next receive;
+  after a burst of them - a short routing loop answers every request of a client that polls many
+  devices at once - the receive was posted again while the next error was still pending, threw, and
+  was never posted again, so the transport sent requests but received no answers until it was
+  recreated. The socket now turns these reports off with `SIO_UDP_NETRESET`, as it already did for
+  Port Unreachable with `SIO_UDP_CONNRESET`.
 - SIGNED_INT property values serialize with the invariant culture, like the other numeric tags. They
   fell through to the default branch of `Property.SerializeValue` and used the current culture, so a
   host whose culture spells the negative sign U+2212 (sv-SE and friends, under ICU) wrote `−5` into
