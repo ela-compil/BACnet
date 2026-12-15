@@ -355,15 +355,18 @@ public class BacnetIpUdpProtocolTransport : BacnetTransportBase
     ///   receive that cannot be posted would stop the transport receiving for good (#250).
     /// </summary>
     /// <remarks>
-    ///   Windows fails the post at once while an error the socket reports is still pending, and each
-    ///   failure takes one such error off the socket. A burst of them is drained by posting again straight
-    ///   away; a socket that still fails after that is given a new try every second.
+    ///   Windows keeps every ICMP error that arrives while no receive is posted, and fails the next
+    ///   posts at once with them, one each: as many as the receive buffer holds, about twelve thousand
+    ///   in a megabyte. Such a backlog is drained by posting again straight away, a fraction of a second
+    ///   for a full buffer. Any other failure, and errors that keep coming faster than they are drained,
+    ///   get a new try every second instead.
     /// </remarks>
     private void RestartReceive(UdpClient udp, int failedAttempts, Exception firstError)
     {
-        const int immediateAttempts = 100;
+        const int maxImmediateAttempts = 20000;
+        Exception lastError = null;
 
-        for (var attempt = 0; attempt < immediateAttempts; attempt++)
+        for (var attempt = 0; attempt < maxImmediateAttempts; attempt++)
         {
             if (udp.Client == null || _disposing) return;
 
@@ -384,15 +387,23 @@ public class BacnetIpUdpProtocolTransport : BacnetTransportBase
             catch (Exception ex)
             {
                 firstError ??= ex;
+                lastError = ex;
                 failedAttempts++;
+
+                if (!IsPendingIcmpError(ex))
+                    break;
             }
         }
 
         if (udp.Client == null || _disposing) return;
 
-        Log.LogError($"Failed to restart data receive after {failedAttempts} attempt(s), retrying in 1 s. {firstError}");
+        Log.LogError($"Failed to restart data receive after {failedAttempts} attempt(s), retrying in 1 s. {lastError}");
         Task.Delay(1000).ContinueWith(_ => RestartReceive(udp, failedAttempts, firstError), TaskScheduler.Default);
     }
+
+    /// <summary>An ICMP error about a datagram the socket sent, which says nothing about the socket itself.</summary>
+    private static bool IsPendingIcmpError(Exception e) =>
+        e is SocketException { SocketErrorCode: SocketError.NetworkReset or SocketError.ConnectionReset };
 
     public bool SendRegisterAsForeignDevice(IPEndPoint bbmd, short ttl)
     {
