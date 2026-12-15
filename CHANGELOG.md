@@ -64,7 +64,9 @@ All notable changes to this project are documented here. The format is based on
   devices at once - the receive was posted again while the next error was still pending, threw, and
   was never posted again, so the transport sent requests but received no answers until it was
   recreated. The socket now turns these reports off with `SIO_UDP_NETRESET`, as it already did for
-  Port Unreachable with `SIO_UDP_CONNRESET`.
+  Port Unreachable with `SIO_UDP_CONNRESET`. A receive that still cannot be posted no longer ends
+  the receive loop either: the post is tried again at once - each failure takes one pending error off
+  the socket - and, should the socket keep failing, every second, with a warning once it is back.
 - SIGNED_INT property values serialize with the invariant culture, like the other numeric tags. They
   fell through to the default branch of `Property.SerializeValue` and used the current culture, so a
   host whose culture spells the negative sign U+2212 (sv-SE and friends, under ICU) wrote `−5` into

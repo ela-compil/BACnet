@@ -274,16 +274,7 @@ public class BacnetIpUdpProtocolTransport : BacnetTransportBase
                     ThreadPool.UnsafeQueueUserWorkItem(static state =>
                     {
                         var (transport, udp) = ((BacnetIpUdpProtocolTransport transport, UdpClient udp))state!;
-                        if (udp.Client == null || transport._disposing) return;
-
-                        try
-                        {
-                            udp.BeginReceive(transport.OnReceiveData, udp);
-                        }
-                        catch (Exception ex)
-                        {
-                            transport.Log.LogError($"Failed to restart data receive. {ex}");
-                        }
+                        transport.RestartReceive(udp, 0, null);
                     }, (this, connection));
                 }
             }
@@ -357,6 +348,50 @@ public class BacnetIpUdpProtocolTransport : BacnetTransportBase
 
             Log.LogError(e, "Exception in OnRecieveData");
         }
+    }
+
+    /// <summary>
+    ///   Posts the next receive of <paramref name="udp"/>, which nothing else would ever post again: a
+    ///   receive that cannot be posted would stop the transport receiving for good (#250).
+    /// </summary>
+    /// <remarks>
+    ///   Windows fails the post at once while an error the socket reports is still pending, and each
+    ///   failure takes one such error off the socket. A burst of them is drained by posting again straight
+    ///   away; a socket that still fails after that is given a new try every second.
+    /// </remarks>
+    private void RestartReceive(UdpClient udp, int failedAttempts, Exception firstError)
+    {
+        const int immediateAttempts = 100;
+
+        for (var attempt = 0; attempt < immediateAttempts; attempt++)
+        {
+            if (udp.Client == null || _disposing) return;
+
+            try
+            {
+                udp.BeginReceive(OnReceiveData, udp);
+
+                if (failedAttempts > 0)
+                    Log.LogWarning($"Data receive restarted after {failedAttempts} failed attempt(s). {firstError}");
+
+                return;
+            }
+            catch (ObjectDisposedException)
+            {
+                Log.LogDebug("Connection has been disposed");
+                return;
+            }
+            catch (Exception ex)
+            {
+                firstError ??= ex;
+                failedAttempts++;
+            }
+        }
+
+        if (udp.Client == null || _disposing) return;
+
+        Log.LogError($"Failed to restart data receive after {failedAttempts} attempt(s), retrying in 1 s. {firstError}");
+        Task.Delay(1000).ContinueWith(_ => RestartReceive(udp, failedAttempts, firstError), TaskScheduler.Default);
     }
 
     public bool SendRegisterAsForeignDevice(IPEndPoint bbmd, short ttl)
