@@ -204,22 +204,37 @@ public class BacnetIpUdpProtocolTransport : BacnetTransportBase
     ///   Done to prevent exceptions in Socket.BeginReceive()
     /// </summary>
     /// <remarks>
+    ///   Windows reports an ICMP error about a datagram the socket sent as an error of its next
+    ///   receive: Port Unreachable as WSAECONNRESET, Time Exceeded as WSAENETRESET. Neither says
+    ///   anything about the socket itself, which is still usable, but a burst of them made the
+    ///   receive fail again as soon as it was posted, and the transport stopped receiving (#250).
     ///   http://microsoft.public.win32.programmer.networks.narkive.com/RlxW2V6m/udp-comms-and-connection-reset-problem
     /// </remarks>
     private static void DisableConnReset(UdpClient client)
     {
-        // SIO_UDP_CONNRESET is a Windows-only ioctl. RuntimeInformation.IsOSPlatform is the modern,
-        // analyzer-recognised guard (silences CA1416 when targeting net8/net10) and is correct on
-        // both .NET Framework and .NET Core, unlike Environment.OSVersion.Platform.
-        if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+        // SIO_UDP_CONNRESET and SIO_UDP_NETRESET are Windows-only ioctls. RuntimeInformation.IsOSPlatform
+        // is the modern, analyzer-recognised guard (silences CA1416 when targeting net8/net10) and is
+        // correct on both .NET Framework and .NET Core, unlike Environment.OSVersion.Platform.
+        if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows) || client == null)
             return;
 
         const uint IOC_IN = 0x80000000;
         const uint IOC_VENDOR = 0x18000000;
         const uint SIO_UDP_CONNRESET = IOC_IN | IOC_VENDOR | 12;
+        const uint SIO_UDP_NETRESET = IOC_IN | IOC_VENDOR | 15;
 
-        client?.Client.IOControl(unchecked((int)SIO_UDP_CONNRESET),
+        client.Client.IOControl(unchecked((int)SIO_UDP_CONNRESET),
             new[] { System.Convert.ToByte(false) }, null);
+
+        try
+        {
+            client.Client.IOControl(unchecked((int)SIO_UDP_NETRESET),
+                new[] { System.Convert.ToByte(false) }, null);
+        }
+        catch (SocketException)
+        {
+            // a Windows version that does not know the ioctl keeps reporting Time Exceeded, as before
+        }
     }
 
     protected void Close()
@@ -259,16 +274,7 @@ public class BacnetIpUdpProtocolTransport : BacnetTransportBase
                     ThreadPool.UnsafeQueueUserWorkItem(static state =>
                     {
                         var (transport, udp) = ((BacnetIpUdpProtocolTransport transport, UdpClient udp))state!;
-                        if (udp.Client == null || transport._disposing) return;
-
-                        try
-                        {
-                            udp.BeginReceive(transport.OnReceiveData, udp);
-                        }
-                        catch (Exception ex)
-                        {
-                            transport.Log.LogError($"Failed to restart data receive. {ex}");
-                        }
+                        transport.RestartReceive(udp, 0);
                     }, (this, connection));
                 }
             }
@@ -341,6 +347,37 @@ public class BacnetIpUdpProtocolTransport : BacnetTransportBase
                 return;
 
             Log.LogError(e, "Exception in OnRecieveData");
+        }
+    }
+
+    /// <summary>
+    ///   Posts the next receive of <paramref name="udp"/>, which nothing else would ever post again: a
+    ///   receive that cannot be posted would stop the transport receiving for good (#250).
+    /// </summary>
+    /// <remarks>
+    ///   A post that fails is tried again every second, until it succeeds or the transport is disposed.
+    /// </remarks>
+    private void RestartReceive(UdpClient udp, int failedAttempts)
+    {
+        if (udp.Client == null || _disposing) return;
+
+        try
+        {
+            udp.BeginReceive(OnReceiveData, udp);
+
+            if (failedAttempts > 0)
+                Log.LogWarning($"Data receive restarted after {failedAttempts} failed attempt(s)");
+        }
+        catch (ObjectDisposedException)
+        {
+            Log.LogDebug("Connection has been disposed");
+        }
+        catch (Exception ex)
+        {
+            if (udp.Client == null || _disposing) return;
+
+            Log.LogError($"Failed to restart data receive, retrying in 1 s. {ex}");
+            Task.Delay(1000).ContinueWith(_ => RestartReceive(udp, failedAttempts + 1), TaskScheduler.Default);
         }
     }
 
