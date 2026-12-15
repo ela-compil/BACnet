@@ -65,9 +65,7 @@ All notable changes to this project are documented here. The format is based on
   was never posted again, so the transport sent requests but received no answers until it was
   recreated. The socket now turns these reports off with `SIO_UDP_NETRESET`, as it already did for
   Port Unreachable with `SIO_UDP_CONNRESET`. A receive that still cannot be posted no longer ends
-  the receive loop either. A pending ICMP error fails one post and is gone, so a backlog of them -
-  up to about twelve thousand in the 1 MB receive buffer - is drained by posting again at once; any
-  other failure is retried every second. A warning says when receiving is back.
+  the receive loop either: it is tried again every second, and a warning says when receiving is back.
 - SIGNED_INT property values serialize with the invariant culture, like the other numeric tags. They
   fell through to the default branch of `Property.SerializeValue` and used the current culture, so a
   host whose culture spells the negative sign U+2212 (sv-SE and friends, under ICU) wrote `−5` into
