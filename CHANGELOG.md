@@ -18,6 +18,12 @@ All notable changes to this project are documented here. The format is based on
   release of the 10.x line. net8.0 stays on 8.0.0, the latest 8.x.
 
 ### Fixed
+- An application-tagged BOOLEAN inside a constructed value decodes as the single octet it is (135-2016
+  §20.2.3). The decoder read the value bit of the tag as a length, so a TRUE anywhere but in the first
+  position swallowed the octet behind it - usually the closing tag - and the value failed to decode
+  with an `IndexOutOfRangeException`. The same applies to a BOOLEAN among the parameters of an
+  EXTENDED event notification, which now arrives as a `bool` instead of a one-octet `byte[]` cut out
+  of the next parameter.
 - Since 4.0.0, a `BacnetIpUdpProtocolTransport` without `localEndpointIp` on a host with several IPv4
   interfaces threw from `Start()` (#236), so a client that only sends unicast requests could not run
   there at all. The BVLC layer resolved the broadcast address in its constructor, though only a BBMD

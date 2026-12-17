@@ -1039,6 +1039,11 @@ public class Services
                                     eventData.extended_parameters[paramCount - 1] = enumeratedValue;
                                     break;
 
+                                case BacnetApplicationTags.BACNET_APPLICATION_TAG_BOOLEAN:
+                                    // the value sits in the tag itself, no content octets follow (135-2016 20.2.3)
+                                    eventData.extended_parameters[paramCount - 1] = lenValue > 0;
+                                    break;
+
                                 case BacnetApplicationTags.BACNET_APPLICATION_TAG_BIT_STRING:
                                     len += ASN1.decode_bitstring(buffer, offset + len, lenValue, out var bitStringValue);
                                     eventData.extended_parameters[paramCount - 1] = bitStringValue;

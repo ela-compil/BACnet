@@ -93,6 +93,28 @@ public class EventNotifyDataTests
             Convert.FromHexString("1017223d"));
     }
 
+    // Capture1 with an application-tagged BOOLEAN TRUE (X'11') added behind the first parameter. The
+    // value sits in the tag itself (135-2016 20.2.3), so the bit string that follows must stay intact.
+    [Fact]
+    public void DecodeEventNotifyData_decodes_a_boolean_extended_parameter()
+    {
+        var buffer = Convert.FromHexString(Capture1.Replace("2e9101820480", "2e910111820480"));
+
+        var len = Services.DecodeEventNotifyData(buffer, ServiceOffset, buffer.Length, out var data);
+
+        Assert.Equal(buffer.Length - ServiceOffset, len);
+        AssertParameters(data.extended_parameters,
+            1u,
+            true,
+            "1000",
+            Convert.FromHexString("79081102"),
+            Convert.FromHexString("1017043d"),
+            1u,
+            30000u,
+            Convert.FromHexString("79081102"),
+            Convert.FromHexString("1017223d"));
+    }
+
     [Fact]
     public void DecodeEventNotifyData_capture_2_consumes_whole_request()
     {
