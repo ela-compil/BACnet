@@ -2422,6 +2422,17 @@ public class ASN1
                 }
                 else
                 {
+                    // an application-tagged BOOLEAN carries its value in the length/value/type field of
+                    // the tag and has no content octets (135-2016 20.2.3), so the field must not be
+                    // read as a length here: doing so swallowed the octet behind every TRUE
+                    if (IS_APPLICATION_TAG(buffer[offset + len]) &&
+                        subTagNumber == (byte)BacnetApplicationTags.BACNET_APPLICATION_TAG_BOOLEAN)
+                    {
+                        list.Add(new BacnetValue(BacnetApplicationTags.BACNET_APPLICATION_TAG_BOOLEAN, lenValueType > 0));
+                        len += tagLen;
+                        continue;
+                    }
+
                     //override tagNumber
                     var overrideTagNumber = bacapp_context_tag_type(address, propertyId, subTagNumber);
                     if (overrideTagNumber != BacnetApplicationTags.MAX_BACNET_APPLICATION_TAG)
